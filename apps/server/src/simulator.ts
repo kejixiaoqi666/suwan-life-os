@@ -20,7 +20,16 @@ const schedule: ScheduleItem[] = [
 const clamp = (value: number) => Math.round(Math.max(0, Math.min(100, value)) * 10) / 10;
 
 export function activityFor(date: Date): ScheduleItem {
-  const hour = date.getHours() + date.getMinutes() / 60;
+  // 生活地点属于临海市（中国时区）；服务器部署在哪个时区都不应改变她的日程。
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Shanghai",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(date);
+  const hourValue = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
+  const minuteValue = Number(parts.find((part) => part.type === "minute")?.value ?? 0);
+  const hour = hourValue + minuteValue / 60;
   return [...schedule].reverse().find((item) => hour >= item.start) ?? schedule[0];
 }
 
