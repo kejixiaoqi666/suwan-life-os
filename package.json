@@ -1,18 +1,22 @@
 {
   "name": "suwan-life-os",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.4.0",
   "description": "一个拥有连续人格、长期记忆、现代生活与多形态身体的数字生命操作系统。",
-  "workspaces": ["apps/*"],
+  "workspaces": [
+    "apps/*"
+  ],
   "scripts": {
     "dev": "concurrently -n server,web -c magenta,cyan \"npm run dev -w @suwan/server\" \"npm run dev -w @suwan/web\"",
     "build": "npm run build -w @suwan/server && npm run build -w @suwan/web",
     "test": "npm run test -w @suwan/server",
     "typecheck": "npm run typecheck -w @suwan/server && npm run typecheck -w @suwan/web",
-    "start": "npm run start -w @suwan/server"
+    "start": "npm run start -w @suwan/server",
+    "db:migrate": "npm run db:migrate -w @suwan/server"
   },
   "devDependencies": {
-    "concurrently": "^9.2.1"
+    "concurrently": "^9.2.1",
+    "prettier": "^3.9.6"
   },
   "engines": {
     "node": ">=22"

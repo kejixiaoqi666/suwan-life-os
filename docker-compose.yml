@@ -2,16 +2,48 @@ services:
   suwan:
     build: .
     ports:
-      - "8787:8787"
+      - "127.0.0.1:8787:8787"
     environment:
+      NODE_ENV: production
       PORT: 8787
+      HOST: 0.0.0.0
       DATA_DIR: /app/data
       SIMULATION_SPEED: 4
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-file}
+      ALLOW_UNSAFE_FILE_STORAGE: ${ALLOW_UNSAFE_FILE_STORAGE:-false}
+      OWNER_TOKEN: ${OWNER_TOKEN:-}
     env_file:
       - path: .env
         required: false
     volumes:
       - suwan-data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8787/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
 volumes:

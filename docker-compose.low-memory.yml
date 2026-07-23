@@ -1,0 +1,31 @@
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=30
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    shm_size: 64m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  suwan-migrate:
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+
+  suwan:
+    mem_limit: 384m
+    cpus: 0.75
+    pids_limit: 128
