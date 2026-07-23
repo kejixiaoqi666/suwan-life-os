@@ -89,6 +89,30 @@ type CapabilityData = {
     lastSpokenAt?: string;
   };
 };
+type MemoryRecord = {
+  id: string;
+  layer: "event" | "fact" | "reflection";
+  content: string;
+  importance: number;
+  confidence: number;
+  createdAt: string;
+  tags: string[];
+  source: string;
+  sensitivity: "normal" | "private" | "secret";
+  status: "active" | "superseded" | "retracted";
+  factKey?: string;
+  supersedesId?: string;
+};
+type MemoryResult = {
+  score?: number;
+  signals?: {
+    lexical: number;
+    importance: number;
+    confidence: number;
+    recency: number;
+  };
+  memory: MemoryRecord;
+};
 
 interface BrowserSpeechRecognition {
   lang: string;
@@ -144,9 +168,19 @@ const modeNames: Record<
   { icon: string; label: string; sub: string; status: string }
 > = {
   pixel: { icon: "▦", label: "生活", sub: "像素世界总览", status: "可用" },
-  avatar: { icon: "◉", label: "见面", sub: "AIRI 身体协议", status: "语音可用" },
+  avatar: {
+    icon: "◉",
+    label: "见面",
+    sub: "AIRI 身体协议",
+    status: "语音可用",
+  },
   video: { icon: "◫", label: "通话", sub: "CyberVerse 语音", status: "可用" },
-  society: { icon: "◎", label: "社会", sub: "OASIS 社会事件", status: "运行中" },
+  society: {
+    icon: "◎",
+    label: "社会",
+    sub: "OASIS 社会事件",
+    status: "运行中",
+  },
 };
 
 function PixelWorld({
@@ -239,8 +273,9 @@ function AvatarView({
         <p className="eyebrow">AIRI ADAPTER</p>
         <h2>面对面交流模式</h2>
         <p>
-          AIRI 身体协议已经接入 Life Core。当前先使用浏览器原生语音作为可运行身体，
-          配置 AIRI 桥接地址后可把同一状态同步给 VRM / Live2D 舞台。
+          AIRI 身体协议已经接入 Life
+          Core。当前先使用浏览器原生语音作为可运行身体， 配置 AIRI
+          桥接地址后可把同一状态同步给 VRM / Live2D 舞台。
         </p>
         <button onClick={onToggleVoice}>
           {voiceEnabled ? "关闭苏晚语音" : "开启苏晚语音"}
@@ -325,7 +360,9 @@ function VideoView({
     }
     const Recognition = speechRecognitionConstructor();
     if (!Recognition) {
-      setPermissionError("当前浏览器不支持语音识别，请使用 Chrome 或直接输入文字。");
+      setPermissionError(
+        "当前浏览器不支持语音识别，请使用 Chrome 或直接输入文字。",
+      );
       return;
     }
     const instance = new Recognition();
@@ -458,6 +495,14 @@ function App() {
   const [ownerToken, setOwnerToken] = useState(
     () => sessionStorage.getItem("suwan-owner-token") || "",
   );
+  const [memoryQuery, setMemoryQuery] = useState("");
+  const [memoryLayer, setMemoryLayer] = useState("");
+  const [memoryResults, setMemoryResults] = useState<MemoryResult[]>([]);
+  const [memoryLoading, setMemoryLoading] = useState(false);
+  const [memoryLoaded, setMemoryLoaded] = useState(false);
+  const [editingMemoryId, setEditingMemoryId] = useState("");
+  const [memoryCorrection, setMemoryCorrection] = useState("");
+  const [memoryReason, setMemoryReason] = useState("");
   const seenEventIds = useRef(new Set<string>());
 
   const acceptState = (next: LifeState) =>
@@ -519,16 +564,16 @@ function App() {
           authResponse,
           capabilityResponse,
         ]) => {
-        if (!stateResponse.ok || !eventResponse.ok)
-          throw new Error("生活核心暂时无法连接");
-        acceptState(await stateResponse.json());
-        const initialEvents = (await eventResponse.json()) as LifeEvent[];
-        mergeEvents(initialEvents);
-        const auth = await authResponse.json();
-        setAuthRequired(Boolean(auth.required));
-        if (capabilityResponse.ok)
-          setCapabilities(await capabilityResponse.json());
-      },
+          if (!stateResponse.ok || !eventResponse.ok)
+            throw new Error("生活核心暂时无法连接");
+          acceptState(await stateResponse.json());
+          const initialEvents = (await eventResponse.json()) as LifeEvent[];
+          mergeEvents(initialEvents);
+          const auth = await authResponse.json();
+          setAuthRequired(Boolean(auth.required));
+          if (capabilityResponse.ok)
+            setCapabilities(await capabilityResponse.json());
+        },
       )
       .catch((cause) =>
         setError(
@@ -663,8 +708,7 @@ function App() {
     setVoiceEnabled((current) => {
       const next = !current;
       localStorage.setItem("suwan-browser-voice", String(next));
-      if (!next && "speechSynthesis" in window)
-        window.speechSynthesis.cancel();
+      if (!next && "speechSynthesis" in window) window.speechSynthesis.cancel();
       return next;
     });
   };
@@ -675,6 +719,78 @@ function App() {
     if (next) sessionStorage.setItem("suwan-owner-token", next);
     else sessionStorage.removeItem("suwan-owner-token");
     setError("");
+  };
+
+  const loadMemories = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (authRequired && !ownerToken) {
+      setError("请先输入所有者令牌，再打开私有记忆档案。");
+      return;
+    }
+    setMemoryLoading(true);
+    setError("");
+    try {
+      const parameters = new URLSearchParams({ limit: "40" });
+      if (memoryQuery.trim()) parameters.set("q", memoryQuery.trim());
+      if (memoryLayer) parameters.set("layer", memoryLayer);
+      else if (!memoryQuery.trim()) parameters.set("status", "active");
+      const response = await apiFetch(
+        `/api/private/memories?${parameters.toString()}`,
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error || "记忆档案暂时无法读取");
+        return;
+      }
+      setMemoryResults(data.results || []);
+      setMemoryLoaded(true);
+    } catch {
+      setError("记忆档案连接中断，请稍后重试");
+    } finally {
+      setMemoryLoading(false);
+    }
+  };
+
+  const startMemoryCorrection = (memory: MemoryRecord) => {
+    setEditingMemoryId(memory.id);
+    setMemoryCorrection(memory.content);
+    setMemoryReason("");
+  };
+
+  const submitMemoryCorrection = async (event: FormEvent, memoryId: string) => {
+    event.preventDefault();
+    if (!memoryCorrection.trim()) return;
+    setMemoryLoading(true);
+    setError("");
+    try {
+      const response = await apiFetch(
+        `/api/private/memories/${encodeURIComponent(memoryId)}/correct`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "idempotency-key": crypto.randomUUID(),
+          },
+          body: JSON.stringify({
+            content: memoryCorrection.trim(),
+            reason: memoryReason.trim(),
+          }),
+        },
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error || "记忆更正失败");
+        return;
+      }
+      setEditingMemoryId("");
+      setMemoryCorrection("");
+      setMemoryReason("");
+      await loadMemories();
+    } catch {
+      setError("记忆更正连接中断，请稍后重试");
+    } finally {
+      setMemoryLoading(false);
+    }
   };
 
   if (!state)
@@ -946,6 +1062,135 @@ function App() {
                 </article>
               ))}
             </div>
+          </div>
+          <div className="panel memory-vault">
+            <div className="panel-title">
+              <span>长期记忆档案</span>
+              <b>
+                {memoryLoaded
+                  ? `${memoryResults.length} 条结果`
+                  : "仅所有者可见"}
+              </b>
+            </div>
+            <form className="memory-search" onSubmit={loadMemories}>
+              <label>
+                <span className="sr-only">搜索长期记忆</span>
+                <input
+                  value={memoryQuery}
+                  onChange={(event) => setMemoryQuery(event.target.value)}
+                  placeholder="搜索她记得的事实、事件或反思…"
+                  maxLength={500}
+                />
+              </label>
+              <label>
+                <span className="sr-only">记忆类型</span>
+                <select
+                  value={memoryLayer}
+                  onChange={(event) => setMemoryLayer(event.target.value)}
+                >
+                  <option value="">全部类型</option>
+                  <option value="fact">事实</option>
+                  <option value="event">事件</option>
+                  <option value="reflection">反思</option>
+                </select>
+              </label>
+              <button disabled={memoryLoading}>
+                {memoryLoading
+                  ? "读取中…"
+                  : memoryLoaded
+                    ? "重新检索"
+                    : "打开档案"}
+              </button>
+            </form>
+            {memoryLoaded && (
+              <div className="memory-results">
+                {memoryResults.length ? (
+                  memoryResults.map(({ memory, score, signals }) => (
+                    <article key={memory.id}>
+                      <div className="memory-meta">
+                        <span>
+                          {memory.layer === "fact"
+                            ? "事实"
+                            : memory.layer === "reflection"
+                              ? "反思"
+                              : "事件"}
+                        </span>
+                        <span>
+                          {memory.sensitivity === "normal"
+                            ? "普通"
+                            : memory.sensitivity === "private"
+                              ? "私密"
+                              : "机密"}
+                        </span>
+                        {typeof score === "number" && (
+                          <span
+                            title={
+                              signals
+                                ? `词法 ${Math.round(signals.lexical * 100)}%`
+                                : ""
+                            }
+                          >
+                            匹配 {Math.round(score * 100)}%
+                          </span>
+                        )}
+                        <time>
+                          {new Date(memory.createdAt).toLocaleDateString(
+                            "zh-CN",
+                          )}
+                        </time>
+                      </div>
+                      <p>{memory.content}</p>
+                      {editingMemoryId === memory.id ? (
+                        <form
+                          className="memory-correction"
+                          onSubmit={(event) =>
+                            submitMemoryCorrection(event, memory.id)
+                          }
+                        >
+                          <textarea
+                            value={memoryCorrection}
+                            onChange={(event) =>
+                              setMemoryCorrection(event.target.value)
+                            }
+                            maxLength={1000}
+                            aria-label="更正后的事实"
+                          />
+                          <input
+                            value={memoryReason}
+                            onChange={(event) =>
+                              setMemoryReason(event.target.value)
+                            }
+                            maxLength={300}
+                            placeholder="更正原因（可选）"
+                          />
+                          <div>
+                            <button disabled={memoryLoading}>保存更正</button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingMemoryId("")}
+                            >
+                              取消
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        memory.layer === "fact" &&
+                        memory.status === "active" && (
+                          <button
+                            className="memory-edit"
+                            onClick={() => startMemoryCorrection(memory)}
+                          >
+                            更正这条事实
+                          </button>
+                        )
+                      )}
+                    </article>
+                  ))
+                ) : (
+                  <div className="empty">没有找到符合条件的记忆。</div>
+                )}
+              </div>
+            )}
           </div>
         </section>
       </div>

@@ -1,19 +1,19 @@
 # 统一能力协议
 
-0.4 的目标是让八个上游方向真正影响同一个苏晚，而不是在页面放八个仓库链接。轻量、可验证的能力由 Life Core 内建；需要专用模型、GPU、原生数字人或大规模代理时，通过隔离服务桥接。
+0.5 继续让八个上游方向影响同一个苏晚。轻量、可验证的能力由 Life Core 内建；需要专用模型、GPU、原生数字人或大规模代理时，通过隔离服务桥接。
 
 ## 能力目录
 
-| ID | 内建执行路径 | 可选上游桥 |
-| --- | --- | --- |
-| `neko` | 主动陪伴、情绪触发、私有事件记忆 | N.E.K.O 实时语音/视觉 |
-| `airi` | 浏览器语音合成、共享身体状态 | AIRI 插件、VRM/Live2D |
-| `ai-town` | 地点移动、附近人物、持久世界位置 | AI Town 多代理世界 |
-| `generative-agents` | 日/周/人生计划与每日反思 | 无，核心内建 |
-| `letta` | 持久事实、私有检索、事实修订 | Letta Server |
-| `cyberverse` | 用户授权的麦克风、语音识别、同一对话链 | CyberVerse 实时媒体服务 |
-| `elophanto` | 情绪惯性、孤独感、能动性和后台循环 | EloPhanto 独立运行时 |
-| `oasis` | 低资源社会动态与关系事件 | OASIS 批量社会模拟 |
+| ID                  | 内建执行路径                           | 可选上游桥              |
+| ------------------- | -------------------------------------- | ----------------------- |
+| `neko`              | 主动陪伴、情绪触发、私有事件记忆       | N.E.K.O 实时语音/视觉   |
+| `airi`              | 浏览器语音合成、共享身体状态           | AIRI 插件、VRM/Live2D   |
+| `ai-town`           | 地点移动、附近人物、持久世界位置       | AI Town 多代理世界      |
+| `generative-agents` | 日/周/人生计划与每日反思               | 无，核心内建            |
+| `letta`             | 持久事实、私有检索、事实修订           | Letta Server            |
+| `cyberverse`        | 用户授权的麦克风、语音识别、同一对话链 | CyberVerse 实时媒体服务 |
+| `elophanto`         | 情绪惯性、孤独感、能动性和后台循环     | EloPhanto 独立运行时    |
+| `oasis`             | 低资源社会动态与关系事件               | OASIS 批量社会模拟      |
 
 ## 公共接口
 
@@ -29,7 +29,25 @@ Content-Type: application/json
 {"placeId":"city-library"}
 ```
 
-`GET /api/private/memories?q=<query>&limit=20` 使用所有者令牌检索私有长期记忆。
+`GET /api/private/memories?q=<query>&limit=20` 使用所有者令牌检索私有长期记忆；省略 `q` 时按时间列出档案，可用 `layer`、`status`、`sensitivity` 筛选。
+
+`POST /api/private/memories/:id/correct` 只允许更正当前有效的事实记忆。它会创建一条新的事实、保留 `supersedesId` 更正链并把旧事实标记为已替代，不会覆盖或删除历史。
+
+## Letta 原生 REST 适配器
+
+除通用 `LETTA_BRIDGE_URL` 外，也可配置：
+
+```dotenv
+LETTA_BASE_URL=https://api.letta.com
+LETTA_AGENT_ID=agent-...
+LETTA_API_KEY=...
+LETTA_QUERY_ENABLED=false
+LETTA_SYNC_PRIVATE=false
+```
+
+调用 `POST /api/private/integrations/letta/sync` 时会更新该 Agent 的 `persona` 与 `human` 记忆块。默认只发送苏晚身份、当前生活和关系指标；只有显式设置 `LETTA_SYNC_PRIVATE=true` 才会加入活动事实。
+
+`LETTA_QUERY_ENABLED=true` 会在聊天时把用户查询发给 Letta 归档记忆搜索，并与本地结果重排。该开关默认关闭，因为查询文本本身也可能属于隐私数据。
 
 ## 进程外桥
 

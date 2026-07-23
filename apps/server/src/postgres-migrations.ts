@@ -51,6 +51,11 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
     name: "capability-events-0.4",
     filename: "0002_capability_events.sql",
   },
+  {
+    version: 3,
+    name: "memory-search-0.5",
+    filename: "0003_memory_search.sql",
+  },
 ] as const;
 
 export const POSTGRES_MIGRATIONS_TABLE_SQL = `

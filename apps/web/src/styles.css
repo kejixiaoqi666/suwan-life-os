@@ -297,6 +297,105 @@ header {
   grid-column: 1/-1;
   min-height: auto;
 }
+.memory-vault {
+  grid-column: 1/-1;
+  min-height: auto;
+}
+.memory-search {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) 150px auto;
+  gap: 8px;
+}
+.memory-search input,
+.memory-search select,
+.memory-correction input,
+.memory-correction textarea {
+  width: 100%;
+  border: 1px solid #ded8d0;
+  border-radius: 11px;
+  background: #fff;
+  color: #3e3743;
+  padding: 9px 11px;
+}
+.memory-search button,
+.memory-correction button,
+.memory-edit {
+  border: 0;
+  border-radius: 10px;
+  background: #2a2038;
+  color: #fff;
+  padding: 9px 13px;
+}
+.memory-search button:disabled,
+.memory-correction button:disabled {
+  cursor: wait;
+  opacity: 0.58;
+}
+.memory-results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  max-height: 520px;
+  overflow: auto;
+  margin-top: 13px;
+  padding-right: 3px;
+}
+.memory-results article {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #e5ddd7;
+  border-radius: 13px;
+  background: #faf7f3;
+}
+.memory-results p {
+  margin: 8px 0;
+  color: #554e59;
+  font-size: 11px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.memory-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.memory-meta span {
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: #eee7f0;
+  color: #6f6277;
+  font-size: 8px;
+}
+.memory-meta time {
+  margin-left: auto;
+  color: #9a929b;
+  font-size: 8px;
+}
+.memory-edit {
+  padding: 6px 9px;
+  background: #6d5879;
+  font-size: 9px;
+}
+.memory-correction {
+  display: grid;
+  gap: 7px;
+  margin-top: 9px;
+}
+.memory-correction textarea {
+  min-height: 76px;
+  resize: vertical;
+  line-height: 1.6;
+}
+.memory-correction > div {
+  display: flex;
+  gap: 7px;
+}
+.memory-correction > div button:last-child {
+  background: #e9e1ea;
+  color: #5e5264;
+}
 .capability-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1144,6 +1243,9 @@ footer {
   .capability-grid {
     grid-template-columns: 1fr 1fr;
   }
+  .memory-results {
+    grid-template-columns: 1fr;
+  }
   .stage {
     min-height: 430px;
   }
@@ -1221,6 +1323,9 @@ footer {
     height: 220px;
   }
   .capability-grid {
+    grid-template-columns: 1fr;
+  }
+  .memory-search {
     grid-template-columns: 1fr;
   }
   .world-places {

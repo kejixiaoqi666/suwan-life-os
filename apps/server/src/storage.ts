@@ -7,6 +7,7 @@ export type OperationKind =
   | "tick"
   | "reflection"
   | "approval"
+  | "memory"
   | "capability"
   | "world"
   | "system"
@@ -53,11 +54,20 @@ export interface CommitResult<T> {
   memories: Memory[];
 }
 
+export interface MemoryListOptions {
+  limit?: number;
+  layer?: Memory["layer"];
+  status?: Memory["status"];
+  sensitivity?: Memory["sensitivity"];
+}
+
 export interface LifeStorage {
   init(): Promise<void>;
   close(): Promise<void>;
   readState(): Promise<LifeState>;
   searchMemories(query: string, limit?: number): Promise<RetrievedMemory[]>;
+  listMemories(options?: MemoryListOptions): Promise<Memory[]>;
+  getMemory(id: string): Promise<Memory | undefined>;
   recentEvents(limit?: number): Promise<LifeEvent[]>;
   findOperation<T>(
     id: string,

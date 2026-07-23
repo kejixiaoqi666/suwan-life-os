@@ -1,7 +1,7 @@
 {
   "name": "suwan-life-os",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "一个拥有连续人格、长期记忆、现代生活与多形态身体的数字生命操作系统。",
   "workspaces": [
     "apps/*"

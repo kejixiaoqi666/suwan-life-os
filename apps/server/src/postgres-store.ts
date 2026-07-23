@@ -11,6 +11,7 @@ import {
   type CommitResult,
   type LifeOperation,
   type LifeStorage,
+  type MemoryListOptions,
   type OutboxDraft,
   type OutboxItem,
 } from "./storage.js";
@@ -71,6 +72,7 @@ interface MemoryRow extends QueryResultRow {
   last_accessed_at: Date | string | null;
   access_count: string | number | bigint;
   created_at: Date | string;
+  lexical_score?: number | string;
 }
 
 interface CountRow extends QueryResultRow {
@@ -416,39 +418,59 @@ export class PostgresLifeStore implements LifeStorage {
       const boundedLimit = boundedInteger(limit, 8, 1, 32);
       const candidates = await client.query<MemoryRow>(
         `
-          WITH candidates AS (
-            (
-              SELECT ${memoryCandidateColumns}
-              FROM life_memories
-              WHERE life_id = $1
-                AND status = 'active'
-                AND sensitivity <> 'secret'
-                AND layer = 'fact'
-              ORDER BY importance DESC, confidence DESC, created_at DESC
-              LIMIT $2
-            )
-            UNION ALL
-            (
-              SELECT ${memoryCandidateColumns}
-              FROM life_memories
-              WHERE life_id = $1
-                AND status = 'active'
-                AND sensitivity <> 'secret'
-                AND layer <> 'fact'
-              ORDER BY created_at DESC
-              LIMIT $3
-            )
+          WITH search_query AS (
+            SELECT websearch_to_tsquery('simple', $2) AS terms
+          ),
+          scored AS (
+            SELECT
+              ${memoryCandidateColumns},
+              GREATEST(
+                ts_rank_cd(memory.search_document, search_query.terms),
+                similarity(memory.content, $2),
+                similarity(array_to_string(memory.tags, ' '), $2)
+              ) AS lexical_score
+            FROM life_memories AS memory
+            CROSS JOIN search_query
+            WHERE memory.life_id = $1
+              AND memory.status = 'active'
+              AND memory.sensitivity <> 'secret'
           )
-          SELECT * FROM candidates
-          ORDER BY created_at DESC, memory_id DESC
+          SELECT *
+          FROM scored
+          ORDER BY
+            lexical_score DESC,
+            importance DESC,
+            confidence DESC,
+            created_at DESC,
+            memory_id DESC
+          LIMIT $3
         `,
-        [this.lifeId, FACT_MEMORY_SEARCH_LIMIT, EPISODIC_MEMORY_SEARCH_LIMIT],
+        [
+          this.lifeId,
+          query.slice(0, 500),
+          Math.min(
+            FACT_MEMORY_SEARCH_LIMIT + EPISODIC_MEMORY_SEARCH_LIMIT,
+            Math.max(200, boundedLimit * 40),
+          ),
+        ],
+      );
+      const hints = new Map(
+        candidates.rows.map((row) => [
+          row.memory_id,
+          {
+            lexical: Math.max(
+              0,
+              Math.min(1, asNumber(row.lexical_score ?? 0, "词法相关度")),
+            ),
+          },
+        ]),
       );
       const ranked = retrieveMemories(
         query,
         candidates.rows.map(memoryFromRow).reverse(),
         this.now(),
         boundedLimit,
+        hints,
       );
       if (!ranked.length) return [];
       const full = await client.query<MemoryRow>(
@@ -473,6 +495,58 @@ export class PostgresLifeStore implements LifeStorage {
         .filter((item): item is RetrievedMemory => Boolean(item));
     } catch (error) {
       throw storageError("检索记忆", error);
+    } finally {
+      client?.release();
+    }
+  }
+
+  async listMemories(options: MemoryListOptions = {}): Promise<Memory[]> {
+    let client: PoolClient | undefined;
+    try {
+      client = await this.pool.connect();
+      const result = await client.query<MemoryRow>(
+        `
+          SELECT ${memoryColumns}
+          FROM life_memories
+          WHERE life_id = $1
+            AND ($2::text IS NULL OR layer = $2)
+            AND ($3::text IS NULL OR status = $3)
+            AND ($4::text IS NULL OR sensitivity = $4)
+          ORDER BY created_at DESC, memory_id DESC
+          LIMIT $5
+        `,
+        [
+          this.lifeId,
+          options.layer ?? null,
+          options.status ?? null,
+          options.sensitivity ?? null,
+          boundedInteger(options.limit ?? 50, 50, 1, 200),
+        ],
+      );
+      return result.rows.map(memoryFromRow);
+    } catch (error) {
+      throw storageError("列出记忆", error);
+    } finally {
+      client?.release();
+    }
+  }
+
+  async getMemory(id: string): Promise<Memory | undefined> {
+    let client: PoolClient | undefined;
+    try {
+      client = await this.pool.connect();
+      const result = await client.query<MemoryRow>(
+        `
+          SELECT ${memoryColumns}
+          FROM life_memories
+          WHERE life_id = $1 AND memory_id = $2
+          LIMIT 1
+        `,
+        [this.lifeId, id],
+      );
+      return result.rows[0] ? memoryFromRow(result.rows[0]) : undefined;
+    } catch (error) {
+      throw storageError("读取记忆", error);
     } finally {
       client?.release();
     }

@@ -96,12 +96,22 @@ export const CAPABILITY_CATALOG: CapabilityDefinition[] = [
 
 const capabilityIds = CAPABILITY_CATALOG.map((item) => item.id);
 
-const runtime = (id: CapabilityId): CapabilityRuntime => {
-  const definition = CAPABILITY_CATALOG.find((item) => item.id === id)!;
-  const bridgeConfigured = Boolean(
-    definition.bridgeEnvironment &&
-      process.env[definition.bridgeEnvironment]?.trim(),
+export const capabilityBridgeConfigured = (id: CapabilityId) => {
+  if (
+    id === "letta" &&
+    (process.env.LETTA_BASE_URL || process.env.LETTA_BRIDGE_URL)?.trim() &&
+    process.env.LETTA_AGENT_ID?.trim()
+  )
+    return true;
+  const definition = CAPABILITY_CATALOG.find((item) => item.id === id);
+  return Boolean(
+    definition?.bridgeEnvironment &&
+    process.env[definition.bridgeEnvironment]?.trim(),
   );
+};
+
+const runtime = (id: CapabilityId): CapabilityRuntime => {
+  const bridgeConfigured = capabilityBridgeConfigured(id);
   return {
     id,
     enabled: true,
@@ -111,7 +121,9 @@ const runtime = (id: CapabilityId): CapabilityRuntime => {
   };
 };
 
-export function createIntegratedCapabilities(now: Date): IntegratedCapabilities {
+export function createIntegratedCapabilities(
+  now: Date,
+): IntegratedCapabilities {
   const timestamp = now.toISOString();
   return {
     runtimes: Object.fromEntries(
@@ -254,9 +266,7 @@ export function migrateIntegratedCapabilities(
       voiceEnabled:
         typeof body.voiceEnabled === "boolean" ? body.voiceEnabled : false,
       lastSpokenAt:
-        typeof body.lastSpokenAt === "string"
-          ? body.lastSpokenAt
-          : undefined,
+        typeof body.lastSpokenAt === "string" ? body.lastSpokenAt : undefined,
     },
   };
 }
@@ -331,7 +341,9 @@ const socialTemplates = [
 ];
 
 function generateSocialStory(state: LifeState, now: Date): SocialStory {
-  const relationships = state.relationships.filter((item) => item.id !== "user");
+  const relationships = state.relationships.filter(
+    (item) => item.id !== "user",
+  );
   const relation =
     relationships[
       deterministicIndex(
@@ -384,36 +396,34 @@ const updateAffect = (state: LifeState) => {
 const planItems = (state: LifeState, now: Date): PlanItem[] => {
   const existing = new Set(state.capabilities.plans.map((item) => item.title));
   const createdAt = now.toISOString();
-  return (
-    [
-      ...state.goals.today.map((title) => ({
-        title,
-        horizon: "today" as const,
-      })),
-      ...state.goals.week.map((title) => ({
-        title,
-        horizon: "week" as const,
-      })),
-      ...state.goals.life.map((title) => ({
-        title,
-        horizon: "life" as const,
-      })),
-    ]
-      .filter((item) => !existing.has(item.title))
-      .map((item) => ({
-        id: randomUUID(),
-        title: item.title,
-        horizon: item.horizon,
-        status: "planned" as const,
-        reason:
-          item.horizon === "today"
-            ? "与今天的生活节奏直接相关"
-            : item.horizon === "week"
-              ? "需要在本周持续推进"
-              : "属于长期人格与人生方向",
-        createdAt,
-      }))
-  );
+  return [
+    ...state.goals.today.map((title) => ({
+      title,
+      horizon: "today" as const,
+    })),
+    ...state.goals.week.map((title) => ({
+      title,
+      horizon: "week" as const,
+    })),
+    ...state.goals.life.map((title) => ({
+      title,
+      horizon: "life" as const,
+    })),
+  ]
+    .filter((item) => !existing.has(item.title))
+    .map((item) => ({
+      id: randomUUID(),
+      title: item.title,
+      horizon: item.horizon,
+      status: "planned" as const,
+      reason:
+        item.horizon === "today"
+          ? "与今天的生活节奏直接相关"
+          : item.horizon === "week"
+            ? "需要在本周持续推进"
+            : "属于长期人格与人生方向",
+      createdAt,
+    }));
 };
 
 export interface CapabilityCycleResult {
@@ -441,13 +451,11 @@ export function runCapabilityCycle(
   const simulatedNow = new Date(state.simulatedAt);
   if (
     !lastSocial ||
-    simulatedNow.getTime() - Date.parse(lastSocial.simulatedAt) >=
-      6 * 3_600_000
+    simulatedNow.getTime() - Date.parse(lastSocial.simulatedAt) >= 6 * 3_600_000
   ) {
     const story = generateSocialStory(state, now);
     state.capabilities.socialFeed.push(story);
-    state.capabilities.socialFeed =
-      state.capabilities.socialFeed.slice(-100);
+    state.capabilities.socialFeed = state.capabilities.socialFeed.slice(-100);
     touch(state.capabilities, "oasis", now);
     events.push({
       id: randomUUID(),
@@ -515,10 +523,7 @@ export function publicCapabilityStatus(state: LifeState) {
       status: runtime.status,
       lastRunAt: runtime.lastRunAt ?? null,
       runCount: runtime.runCount,
-      bridgeConfigured: Boolean(
-        definition.bridgeEnvironment &&
-          process.env[definition.bridgeEnvironment]?.trim(),
-      ),
+      bridgeConfigured: capabilityBridgeConfigured(definition.id),
     };
   });
 }

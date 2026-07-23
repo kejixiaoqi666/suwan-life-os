@@ -21,6 +21,7 @@ import {
   sanitizeOutboxError,
   type LifeOperation,
   type LifeStorage,
+  type MemoryListOptions,
   type OutboxItem,
 } from "./storage.js";
 import type { LifeEvent, LifeState, Memory } from "./types.js";
@@ -331,6 +332,31 @@ export class LifeStore implements LifeStorage {
       new Date(),
       Math.min(Math.max(safeLimit, 1), 32),
     );
+  }
+
+  async listMemories(options: MemoryListOptions = {}): Promise<Memory[]> {
+    const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 1), 200);
+    return structuredClone(
+      this.memoryBank
+        .filter(
+          (memory) =>
+            (!options.layer || memory.layer === options.layer) &&
+            (!options.status || memory.status === options.status) &&
+            (!options.sensitivity ||
+              memory.sensitivity === options.sensitivity),
+        )
+        .sort(
+          (left, right) =>
+            right.createdAt.localeCompare(left.createdAt) ||
+            right.id.localeCompare(left.id),
+        )
+        .slice(0, limit),
+    );
+  }
+
+  async getMemory(id: string): Promise<Memory | undefined> {
+    const memory = this.memoryBank.find((item) => item.id === id);
+    return memory ? structuredClone(memory) : undefined;
   }
 
   async claimOutbox(

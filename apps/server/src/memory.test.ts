@@ -28,8 +28,7 @@ const memory = (overrides: Partial<Memory>): Memory => ({
 test("redactSecrets removes common API tokens and labelled passwords", () => {
   const githubToken = ["github", "pat", "1234567890abcdefghijkl"].join("_");
   const openAiToken = ["sk", "1234567890abcdefghijkl"].join("-");
-  const input =
-    `GitHub=${githubToken}，OpenAI=${openAiToken}，密码：correct-horse-battery`;
+  const input = `GitHub=${githubToken}，OpenAI=${openAiToken}，密码：correct-horse-battery`;
   const result = redactSecrets(input);
 
   assert.equal(result.redacted, true);
@@ -53,9 +52,10 @@ test("redactSecrets removes English password and client secret labels", () => {
 });
 
 test("redactSecrets removes Telegram bot and bearer tokens", () => {
-  const telegram = ["1234567890", "AAExampleSyntheticTokenOnly_1234567890"].join(
-    ":",
-  );
+  const telegram = [
+    "1234567890",
+    "AAExampleSyntheticTokenOnly_1234567890",
+  ].join(":");
   const bearer = "Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature";
   const result = redactSecrets(`${telegram} ${bearer}`);
 
@@ -175,4 +175,27 @@ test("common single Chinese characters do not make unrelated memories relevant",
     ),
     [],
   );
+});
+
+test("database lexical hints recover fuzzy Chinese matches with explainable signals", () => {
+  const candidate = memory({
+    id: "fuzzy-memory",
+    layer: "fact",
+    content: "用户偏爱蓝梅蛋糕",
+    importance: 0.8,
+    confidence: 0.9,
+    sensitivity: "private",
+  });
+  const result = retrieveMemories(
+    "蓝莓蛋糕",
+    [candidate],
+    new Date(createdAt),
+    3,
+    new Map([["fuzzy-memory", { lexical: 0.72 }]]),
+  );
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0]?.memory.id, "fuzzy-memory");
+  assert.equal(result[0]?.signals?.lexical, 0.72);
+  assert.ok((result[0]?.score ?? 0) > 0.5);
 });

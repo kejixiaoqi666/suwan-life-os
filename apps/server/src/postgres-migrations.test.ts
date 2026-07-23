@@ -234,14 +234,19 @@ test("0.4 migration allows every capability operation and event type", async () 
   for (const kind of ["capability", "world"]) {
     assert.match(sql, new RegExp(`'${kind}'`));
   }
-  for (const type of [
-    "proactive",
-    "social",
-    "world",
-    "capability",
-  ]) {
+  for (const type of ["proactive", "social", "world", "capability"]) {
     assert.match(sql, new RegExp(`'${type}'`));
   }
   assert.match(sql, /life_operations_kind_allowed/);
   assert.match(sql, /life_events_type_allowed/);
+});
+
+test("0.5 migration adds indexed memory search and memory operations", async () => {
+  const sql = await loadPostgresMigrationSql(POSTGRES_MIGRATIONS[2]);
+  assert.match(sql, /CREATE EXTENSION IF NOT EXISTS pg_trgm/);
+  assert.match(sql, /search_document tsvector/);
+  assert.match(sql, /suwan_refresh_memory_search/);
+  assert.match(sql, /life_memories_search_document_idx/);
+  assert.match(sql, /life_memories_content_trgm_idx/);
+  assert.match(sql, /'memory'/);
 });

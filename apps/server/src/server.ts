@@ -13,6 +13,8 @@ import { createLifeStorage } from "./storage-factory.js";
 import { simulateTick } from "./simulator.js";
 import { consumeRealTickSlice } from "./time.js";
 import { replyTo } from "./dialogue.js";
+import { createLettaAdapterFromEnvironment } from "./letta-client.js";
+import { redactSecrets } from "./memory.js";
 import {
   availableWorldPlaces,
   CAPABILITY_CATALOG,
@@ -58,6 +60,15 @@ if (
 }
 
 const store = await createLifeStorage();
+const lettaAdapter = createLettaAdapterFromEnvironment();
+if (
+  (process.env.LETTA_QUERY_ENABLED === "true" ||
+    process.env.LETTA_SYNC_PRIVATE === "true") &&
+  !lettaAdapter.configured
+)
+  throw new Error(
+    "启用 Letta 查询或私密同步前必须同时配置 LETTA_BASE_URL 和 LETTA_AGENT_ID。",
+  );
 const clients = new Set<ServerResponse>();
 const clientOwners = new Map<ServerResponse, string>();
 const chatLimiter = new SlidingWindowRateLimiter(12, 60_000);
@@ -274,9 +285,7 @@ async function lifeTick() {
           result.event,
           maintenance.event,
           ...capabilityCycle.events,
-        ].filter(
-          (event): event is LifeEvent => Boolean(event),
-        );
+        ].filter((event): event is LifeEvent => Boolean(event));
         transaction.addEvents(...events);
         if (maintenance.memory) transaction.mergeMemories(maintenance.memory);
         if (capabilityCycle.memories.length)
@@ -335,7 +344,25 @@ async function commitChat(
   message: string,
 ): Promise<CommitResult<ChatOperationResult>> {
   const before = await store.readState();
-  const relevant = await store.searchMemories(message, 8);
+  const localMemories = await store.searchMemories(message, 8);
+  let externalMemories: Awaited<ReturnType<typeof lettaAdapter.searchArchive>> =
+    [];
+  if (lettaAdapter.queryEnabled) {
+    try {
+      externalMemories = await lettaAdapter.searchArchive(message, 6);
+    } catch (error) {
+      console.warn("letta archival search failed", {
+        name: error instanceof Error ? error.name : "UnknownError",
+        message:
+          error instanceof Error
+            ? error.message.replace(/Bearer\s+\S+/gi, "Bearer [已隐藏]")
+            : "unknown",
+      });
+    }
+  }
+  const relevant = [...localMemories, ...externalMemories]
+    .sort((left, right) => right.score - left.score)
+    .slice(0, 10);
   // 模型调用必须在事务外；数据库锁不能被外部网络请求长期占用。
   const result = await replyTo(message, before, relevant);
   const now = new Date();
@@ -411,7 +438,7 @@ const server = createServer(async (req, res) => {
       return sendJson(res, schedulerHealthy ? 200 : 503, {
         ok: schedulerHealthy,
         name: "suwan-life-os",
-        version: "0.4.0",
+        version: "0.5.0",
         storage: process.env.STORAGE_DRIVER || "file",
         revision: state.lifeMeta.revision,
       });
@@ -626,17 +653,129 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/api/private/memories" && req.method === "GET") {
       if (!requireOwner(req, res)) return;
       const query = safeText(url.searchParams.get("q"), 500);
-      if (!query) return sendJson(res, 400, { error: "记忆查询不能为空" });
       const limit = Math.max(
         1,
-        Math.min(50, Number(url.searchParams.get("limit")) || 20),
+        Math.min(100, Number(url.searchParams.get("limit")) || 30),
+      );
+      const layer = url.searchParams.get("layer");
+      const status = url.searchParams.get("status");
+      const sensitivity = url.searchParams.get("sensitivity");
+      if (layer && !["event", "fact", "reflection"].includes(layer))
+        return sendJson(res, 400, { error: "无效记忆层级" });
+      if (status && !["active", "superseded", "retracted"].includes(status))
+        return sendJson(res, 400, { error: "无效记忆状态" });
+      if (sensitivity && !["normal", "private", "secret"].includes(sensitivity))
+        return sendJson(res, 400, { error: "无效敏感级别" });
+      if (!query)
+        return sendJson(res, 200, {
+          query: "",
+          results: (
+            await store.listMemories({
+              limit,
+              layer: layer as Memory["layer"] | undefined,
+              status: status as Memory["status"] | undefined,
+              sensitivity: sensitivity as Memory["sensitivity"] | undefined,
+            })
+          ).map((memory) => ({ memory })),
+        });
+      const results = (await store.searchMemories(query, limit)).filter(
+        (item) =>
+          (!layer || item.memory.layer === layer) &&
+          (!status || item.memory.status === status) &&
+          (!sensitivity || item.memory.sensitivity === sensitivity),
       );
       return sendJson(res, 200, {
         query,
-        results: (await store.searchMemories(query, limit)).map((item) => ({
+        results: results.map((item) => ({
           score: item.score,
+          signals: item.signals,
           memory: item.memory,
         })),
+      });
+    }
+    const memoryCorrectionMatch = url.pathname.match(
+      /^\/api\/private\/memories\/([^/]+)\/correct$/,
+    );
+    if (memoryCorrectionMatch && req.method === "POST") {
+      if (!requireOwner(req, res)) return;
+      const memoryId = memoryCorrectionMatch[1];
+      if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(memoryId))
+        return sendJson(res, 400, { error: "记忆编号格式无效" });
+      const target = await store.getMemory(memoryId);
+      if (!target) return sendJson(res, 404, { error: "记忆不存在" });
+      if (
+        target.status !== "active" ||
+        target.layer !== "fact" ||
+        !target.factKey
+      )
+        return sendJson(res, 409, {
+          error: "只有当前有效的事实记忆可以更正",
+        });
+      const input = await body(req);
+      const content = safeText(input.content, 1_000);
+      const reason = safeText(input.reason, 300);
+      if (!content) return sendJson(res, 400, { error: "更正内容不能为空" });
+      if (redactSecrets(content).redacted)
+        return sendJson(res, 400, {
+          error: "更正内容疑似包含令牌、密码或其他敏感凭据",
+        });
+      if (content === target.content)
+        return sendJson(res, 400, { error: "更正内容没有变化" });
+      const operation = operationIdFor(req, "memory");
+      const now = new Date();
+      const replacement: Memory = {
+        ...target,
+        id: randomUUID(),
+        content,
+        confidence: 1,
+        createdAt: now.toISOString(),
+        tags: [...new Set([...target.tags, "人工更正"])].slice(0, 32),
+        source: "system",
+        status: "active",
+        supersedesId: target.id,
+        accessCount: 0,
+        lastAccessedAt: undefined,
+      };
+      const eventId = randomUUID();
+      const commit = await store.transact({
+        id: operation.id,
+        kind: "memory",
+        requestHash: operationHash("memory-correction", {
+          memoryId,
+          content,
+          reason,
+        }),
+        apply(transaction) {
+          const event: LifeEvent = {
+            id: eventId,
+            type: "system",
+            summary: reason
+              ? `一条事实记忆已人工更正：${reason.slice(0, 120)}`
+              : "一条事实记忆已由所有者人工更正。",
+            at: now.toISOString(),
+            simulatedAt: transaction.state.simulatedAt,
+          };
+          const revision = transaction.state.lifeMeta.revision + 1;
+          transaction.mergeMemories(replacement);
+          transaction.addEvents(event);
+          transaction.enqueue(
+            { topic: "state.changed", payload: { revision } },
+            {
+              topic: "event.created",
+              payload: { revision, event: toPublicEvent(event) },
+            },
+          );
+          return { corrected: true, memoryId: replacement.id };
+        },
+      });
+      res.setHeader("idempotency-key", operation.responseKey);
+      if (commit.duplicate) res.setHeader("x-idempotent-replay", "true");
+      outboxDispatcher.wake();
+      return sendJson(res, 200, {
+        ...commit.result,
+        memory: commit.memories.find(
+          (memory) => memory.id === commit.result.memoryId,
+        ),
       });
     }
     const integrationSyncMatch = url.pathname.match(
@@ -648,7 +787,10 @@ const server = createServer(async (req, res) => {
       if (!CAPABILITY_CATALOG.some((item) => item.id === id))
         return sendJson(res, 404, { error: "能力不存在" });
       const state = await store.readState();
-      const result = await syncCapabilityBridge(id, state);
+      const result =
+        id === "letta" && lettaAdapter.configured
+          ? await lettaAdapter.syncCoreState(state)
+          : await syncCapabilityBridge(id, state);
       const operation = operationIdFor(req, "capability");
       const commit = await store.transact({
         id: operation.id,
@@ -699,11 +841,7 @@ const server = createServer(async (req, res) => {
       const summary = safeText(input.summary, 500);
       if (!summary) return sendJson(res, 400, { error: "事件内容不能为空" });
       const eventType =
-        id === "oasis"
-          ? "social"
-          : id === "ai-town"
-            ? "world"
-            : "capability";
+        id === "oasis" ? "social" : id === "ai-town" ? "world" : "capability";
       const remember = input.remember === true;
       const operation = operationIdFor(req, "capability");
       const eventId = randomUUID();

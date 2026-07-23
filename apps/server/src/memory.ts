@@ -46,6 +46,16 @@ const overlap = (left: Set<string>, right: Set<string>) => {
 export interface RetrievedMemory {
   memory: Memory;
   score: number;
+  signals?: {
+    lexical: number;
+    importance: number;
+    confidence: number;
+    recency: number;
+  };
+}
+
+export interface MemoryRetrievalHint {
+  lexical?: number;
 }
 
 export function retrieveMemories(
@@ -53,6 +63,7 @@ export function retrieveMemories(
   memories: Memory[],
   now = new Date(),
   limit = 8,
+  hints: ReadonlyMap<string, MemoryRetrievalHint> = new Map(),
 ): RetrievedMemory[] {
   const queryTokens = tokenize(query);
   return memories
@@ -63,7 +74,12 @@ export function retrieveMemories(
       const contentTokens = tokenize(
         `${memory.content} ${memory.tags.join(" ")}`,
       );
-      const relevance = overlap(queryTokens, contentTokens);
+      const tokenRelevance = overlap(queryTokens, contentTokens);
+      const hintedRelevance = Math.max(
+        0,
+        Math.min(1, hints.get(memory.id)?.lexical ?? 0),
+      );
+      const relevance = Math.max(tokenRelevance, hintedRelevance);
       const ageDays = Math.max(
         0,
         (now.getTime() - new Date(memory.createdAt).getTime()) / 86_400_000,
@@ -84,7 +100,17 @@ export function retrieveMemories(
         memory.confidence * 0.15 +
         recency * 0.2 +
         layerBonus;
-      return { memory, score, relevance };
+      return {
+        memory,
+        score,
+        relevance,
+        signals: {
+          lexical: relevance,
+          importance: memory.importance,
+          confidence: memory.confidence,
+          recency,
+        },
+      };
     })
     .filter((item) => item.relevance > 0 && item.score >= 0.24)
     .sort(
@@ -93,7 +119,7 @@ export function retrieveMemories(
         b.memory.createdAt.localeCompare(a.memory.createdAt),
     )
     .slice(0, Math.min(Math.max(limit, 1), 12))
-    .map(({ memory, score }) => ({ memory, score }));
+    .map(({ memory, score, signals }) => ({ memory, score, signals }));
 }
 
 export function memoryContext(
