@@ -1,0 +1,77 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: suwan
+      POSTGRES_USER: suwan_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/suwan_postgres_admin_password
+    secrets:
+      - suwan_postgres_admin_password
+      - suwan_postgres_app_password
+    volumes:
+      - suwan-postgres:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    tmpfs:
+      - /run:size=16m
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U suwan_admin -d suwan"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  suwan-migrate:
+    build: .
+    command: ["node", "apps/server/dist/migrate-postgres.js"]
+    environment:
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: suwan
+      PGUSER: suwan_admin
+      PGPASSWORD_FILE: /run/secrets/suwan_postgres_admin_password
+      DATABASE_SSL_MODE: disable
+      INSECURE_POSTGRES_ALLOWED_HOSTS: postgres
+      POSTGRES_RUNTIME_ROLE: suwan_app
+    secrets:
+      - suwan_postgres_admin_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: "no"
+
+  suwan:
+    environment:
+      STORAGE_DRIVER: postgres
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: suwan
+      PGUSER: suwan_app
+      PGPASSWORD_FILE: /run/secrets/suwan_postgres_app_password
+      DATABASE_SSL_MODE: disable
+      INSECURE_POSTGRES_ALLOWED_HOSTS: postgres
+      PGPOOL_MAX: 8
+    secrets:
+      - suwan_postgres_app_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+      suwan-migrate:
+        condition: service_completed_successfully
+
+volumes:
+  suwan-postgres:
+
+secrets:
+  suwan_postgres_admin_password:
+    file: ./.secrets/postgres_admin_password
+  suwan_postgres_app_password:
+    file: ./.secrets/postgres_app_password

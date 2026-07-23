@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .env
+.secrets/
 .DS_Store
 **/data/*.json
 **/data/*.jsonl

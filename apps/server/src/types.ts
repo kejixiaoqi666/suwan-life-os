@@ -27,6 +27,10 @@ export interface Relationship {
   closeness: number;
   trust: number;
   lastInteraction: string;
+  familiarity: number;
+  tension: number;
+  interactionCount: number;
+  sharedDays: number;
 }
 
 export interface Memory {
@@ -34,20 +38,113 @@ export interface Memory {
   layer: "event" | "fact" | "reflection";
   content: string;
   importance: number;
+  confidence: number;
   createdAt: string;
   tags: string[];
+  source: "conversation" | "life" | "reflection" | "system";
+  sensitivity: "normal" | "private" | "secret";
+  status: "active" | "superseded" | "retracted";
+  factKey?: string;
+  supersedesId?: string;
+  lastAccessedAt?: string;
+  accessCount?: number;
+}
+
+export interface ApprovalRequest {
+  id: string;
+  capability: string;
+  action: string;
+  reason: string;
+  risk: "low" | "medium" | "high";
+  status: "pending" | "approved" | "rejected" | "expired";
+  createdAt: string;
+  expiresAt?: string;
+  decidedAt?: string;
 }
 
 export interface LifeEvent {
   id: string;
-  type: "activity" | "conversation" | "relationship" | "reflection" | "system";
+  type:
+    | "activity"
+    | "conversation"
+    | "relationship"
+    | "reflection"
+    | "system"
+    | "proactive"
+    | "social"
+    | "world"
+    | "capability";
   summary: string;
   at: string;
   simulatedAt: string;
 }
 
+export type CapabilityId =
+  | "neko"
+  | "airi"
+  | "ai-town"
+  | "generative-agents"
+  | "letta"
+  | "cyberverse"
+  | "elophanto"
+  | "oasis";
+
+export interface CapabilityRuntime {
+  id: CapabilityId;
+  enabled: boolean;
+  mode: "native" | "bridge" | "hybrid";
+  status: "active" | "degraded" | "offline";
+  lastRunAt?: string;
+  runCount: number;
+  lastError?: string;
+}
+
+export interface SocialStory {
+  id: string;
+  actorId: string;
+  actorName: string;
+  kind: "message" | "post" | "encounter" | "city";
+  content: string;
+  createdAt: string;
+  simulatedAt: string;
+  reactions: number;
+}
+
+export interface PlanItem {
+  id: string;
+  title: string;
+  horizon: "today" | "week" | "life";
+  status: "planned" | "active" | "done" | "paused";
+  reason: string;
+  createdAt: string;
+}
+
+export interface IntegratedCapabilities {
+  runtimes: Record<CapabilityId, CapabilityRuntime>;
+  affect: {
+    valence: number;
+    arousal: number;
+    agency: number;
+    loneliness: number;
+    lastProactiveAt?: string;
+  };
+  world: {
+    placeId: string;
+    district: string;
+    nearbyRelationshipIds: string[];
+    lastMovedAt: string;
+  };
+  plans: PlanItem[];
+  socialFeed: SocialStory[];
+  body: {
+    activeSurface: "pixel" | "browser-voice" | "airi" | "cyberverse";
+    voiceEnabled: boolean;
+    lastSpokenAt?: string;
+  };
+}
+
 export interface LifeState {
-  version: 1;
+  version: 3;
   identity: {
     id: string;
     name: string;
@@ -81,6 +178,16 @@ export interface LifeState {
     week: string[];
     life: string[];
   };
+  lifeMeta: {
+    currentDateKey: string;
+    lastReflectionDate?: string;
+    lastRealTickAt: string;
+    totalDaysLived: number;
+    totalMemories: number;
+    revision: number;
+  };
+  capabilities: IntegratedCapabilities;
+  approvals: ApprovalRequest[];
   viewMode: ViewMode;
   paused: boolean;
   speed: number;
